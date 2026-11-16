@@ -1,0 +1,346 @@
+<!doctype html>
+<!--
+  Mini App de preferencias de SISAR.
+
+  Estática a propósito: no guarda nada ni habla con el servidor. Recibe en la
+  URL la técnica vigente y las que el plan permite (?w=sbas&a=dinsar,sbas),
+  y devuelve la elegida al bot con Telegram.WebApp.sendData(), que solo
+  funciona si la app se abrió desde un botón del teclado de respuesta. El bot
+  valida y guarda; esta página solo pregunta.
+
+  Si el servidor publica `job_options`, la URL trae además `o`, un JSON con
+  los defaults, los topes y lo ya elegido de las opciones avanzadas
+  (bot/avanzadas.py, para_la_mini_app), tanto desde «⚙️ Preferencias» como
+  desde el resumen de /analizar. Entonces la página suma la sección
+  «Opciones avanzadas», que vale solo para el próximo análisis que se envíe,
+  y devuelve { workflow, avanzadas } con solo lo que difiere del default. Sin
+  `o` la página es la de siempre.
+
+  Los nombres de las técnicas tienen que coincidir con TECNICAS en
+  bot/texts.py, y los de las opciones con bot/avanzadas.py.
+-->
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Preferencias</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg: var(--tg-theme-bg-color, #ffffff);
+    --text: var(--tg-theme-text-color, #1a1a1a);
+    --hint: var(--tg-theme-hint-color, #6b6b6b);
+    --card: var(--tg-theme-secondary-bg-color, #f2f2f5);
+    --accent: var(--tg-theme-button-color, #2b7de9);
+    --accent-text: var(--tg-theme-button-text-color, #ffffff);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-tg]) {
+      --bg: #17191c; --text: #ececec; --hint: #9a9a9a; --card: #23262a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 16px; background: var(--bg); color: var(--text);
+    font: 16px/1.4 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
+  }
+  h1 { font-size: 20px; margin: 4px 0 4px; }
+  p.intro { color: var(--hint); margin: 0 0 16px; }
+  label.opcion {
+    display: flex; gap: 12px; align-items: flex-start; padding: 14px;
+    margin-bottom: 10px; border-radius: 12px; background: var(--card);
+    border: 2px solid transparent; cursor: pointer;
+  }
+  label.opcion:has(input:checked) { border-color: var(--accent); }
+  label.opcion input { margin-top: 4px; accent-color: var(--accent); }
+  .nombre { font-weight: 600; }
+  .para { color: var(--hint); font-size: 14px; margin-top: 2px; }
+  .entrega { font-size: 14px; margin-top: 6px; }
+  .vigente { color: var(--accent); font-size: 13px; font-weight: 600; }
+  button {
+    width: 100%; padding: 14px; border: 0; border-radius: 12px;
+    background: var(--accent); color: var(--accent-text);
+    font-size: 16px; font-weight: 600; margin-top: 6px;
+  }
+  pre { white-space: pre-wrap; color: var(--hint); }
+
+  details.avanzadas {
+    margin: 6px 0 10px; border-radius: 12px; background: var(--card); padding: 0 14px;
+  }
+  details.avanzadas summary {
+    padding: 14px 0; font-weight: 600; cursor: pointer; list-style: none;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  details.avanzadas summary::-webkit-details-marker { display: none; }
+  details.avanzadas summary::after { content: "▾"; color: var(--hint); }
+  details.avanzadas[open] summary::after { content: "▴"; }
+  .aviso { color: var(--hint); font-size: 14px; margin: 0 0 12px; }
+  .campo { margin-bottom: 14px; }
+  .campo > label, .campo > .etiqueta { display: block; font-weight: 600; font-size: 15px; }
+  .campo input[type=number] {
+    width: 100%; margin-top: 6px; padding: 10px; font-size: 16px; border-radius: 8px;
+    border: 1px solid var(--hint); background: var(--bg); color: var(--text);
+  }
+  .campo input.invalido { border: 2px solid #d93025; outline-color: #d93025; }
+  .campo .ayuda { color: var(--hint); font-size: 13px; margin-top: 4px; }
+  .campo .error { color: #d93025; font-size: 13px; margin-top: 4px; }
+  .par { display: flex; gap: 10px; }
+  .par > div { flex: 1; }
+  .radios { display: flex; gap: 16px; margin-top: 6px; }
+  .radios label { display: flex; gap: 6px; align-items: center; }
+  .radios input { accent-color: var(--accent); }
+  button.secundario {
+    background: transparent; color: var(--accent); border: 1px solid var(--accent);
+    margin: 0 0 14px; padding: 10px; font-size: 15px;
+  }
+</style>
+</head>
+<body>
+  <h1>Tipo de análisis</h1>
+  <p class="intro">Se usa en tus próximos análisis. Lo podés cambiar cuando quieras.</p>
+  <form id="form"></form>
+
+  <details class="avanzadas" id="avanzadas" hidden>
+    <summary>Opciones avanzadas</summary>
+    <p class="aviso">Valen solo para el próximo análisis que envíes. Después vuelven a los
+      valores por defecto. El tipo de análisis, en cambio, queda guardado.</p>
+    <p class="aviso" id="aviso-psi" hidden>En 🏗 Obras e infraestructura los looks y la coherencia
+      no cambian el resultado: ese análisis trabaja a resolución completa y no filtra fechas por
+      coherencia. La red solo decide sobre qué pares se corrige la alineación.</p>
+
+    <div class="campo">
+      <span class="etiqueta">Looks (promediado de píxeles)</span>
+      <div class="par">
+        <div><input type="number" id="range_looks" step="1" inputmode="numeric" aria-label="Looks en rango">
+          <div class="ayuda">En rango</div></div>
+        <div><input type="number" id="azimuth_looks" step="1" inputmode="numeric" aria-label="Looks en azimut">
+          <div class="ayuda">En azimut</div></div>
+      </div>
+      <div class="ayuda" id="ayuda-looks"></div>
+      <div class="ayuda">Menos looks: más detalle, más ruido y un procesamiento más largo.</div>
+    </div>
+
+    <div class="campo">
+      <span class="etiqueta">Red de interferogramas</span>
+      <div class="radios">
+        <label><input type="radio" name="network_method" value="sequential"> Secuencial</label>
+        <label><input type="radio" name="network_method" value="delaunay"> Delaunay</label>
+      </div>
+      <div class="ayuda" id="ayuda-red"></div>
+    </div>
+
+    <div class="campo" id="campo-connections">
+      <label for="connections">Conexiones por fecha</label>
+      <input type="number" id="connections" step="1" inputmode="numeric">
+      <div class="ayuda">Con cuántas fechas siguientes se combina cada una.</div>
+    </div>
+
+    <div class="campo" id="campo-ratio">
+      <label for="ratio">Proporción entre ejes (días por metro)</label>
+      <input type="number" id="ratio" step="any" inputmode="decimal">
+      <div class="ayuda">Cuántos días de separación equivalen a 1 m de línea de base. Más alta
+        favorece pares lejanos en el tiempo y cercanos en órbita.</div>
+    </div>
+
+    <div class="campo" id="campo-coherencia">
+      <label for="min_date_coherence">Coherencia mínima por fecha</label>
+      <input type="number" id="min_date_coherence" step="any" inputmode="decimal">
+      <div class="ayuda">Las fechas cuyos pares promedian menos se descartan y la red se rearma.</div>
+    </div>
+    <p class="aviso" id="aviso-coherencia" hidden>La coherencia mínima solo se usa con red Delaunay.</p>
+
+    <button class="secundario" id="restablecer" type="button">Restablecer valores por defecto</button>
+  </details>
+
+  <button id="guardar" type="button">Guardar</button>
+  <pre id="salida" hidden></pre>
+
+<script>
+  const TECNICAS = {
+    sbas: {
+      nombre: "📈 Movimiento en el tiempo",
+      para: "Para seguir cómo se mueve el terreno a lo largo de meses o años.",
+      entrega: "Mapa de velocidades y serie temporal.",
+    },
+    dinsar: {
+      nombre: "🔀 Comparar fechas",
+      para: "Para ver qué cambió entre fechas puntuales, como antes y después de un sismo.",
+      entrega: "Interferogramas y mapas de coherencia.",
+    },
+    psi: {
+      nombre: "🏗 Obras e infraestructura",
+      para: "Para seguir puntos muy estables, como edificios, puentes o diques.",
+      entrega: "Mapa de velocidades y serie temporal sobre esos puntos.",
+    },
+  };
+  const ORDEN = ["sbas", "dinsar", "psi"];
+
+  // Desde un botón del teclado Telegram no manda initData, así que «estamos
+  // en Telegram» se reconoce por la plataforma: fuera de él es "unknown".
+  // Telegram Web abre la app en un iframe y no siempre pasa la plataforma;
+  // sin ready() se queda en «cargando», así que el iframe también cuenta.
+  const tg = window.Telegram && window.Telegram.WebApp;
+  const enIframe = Boolean(window.Telegram && window.Telegram.WebView && window.Telegram.WebView.isIframe);
+  const enTelegram = Boolean(tg && ((tg.platform && tg.platform !== "unknown") || enIframe));
+  if (enTelegram) {
+    document.documentElement.dataset.tg = "1";
+    tg.ready();
+    tg.expand();
+  }
+
+  const q = new URLSearchParams(location.search);
+  const disponibles = (q.get("a") || "dinsar,sbas").split(",").filter(w => w in TECNICAS);
+  const vigente = disponibles.includes(q.get("w")) ? q.get("w") : disponibles[0];
+
+  const form = document.getElementById("form");
+  for (const w of ORDEN.filter(w => disponibles.includes(w))) {
+    const t = TECNICAS[w];
+    const label = document.createElement("label");
+    label.className = "opcion";
+    label.innerHTML = `
+      <input type="radio" name="workflow" value="${w}" ${w === vigente ? "checked" : ""}>
+      <div>
+        <div class="nombre"></div>
+        <div class="para"></div>
+        <div class="entrega"></div>
+        ${w === vigente ? '<div class="vigente">Tu elección actual</div>' : ""}
+      </div>`;
+    label.querySelector(".nombre").textContent = t.nombre;
+    label.querySelector(".para").textContent = t.para;
+    label.querySelector(".entrega").textContent = t.entrega;
+    form.appendChild(label);
+  }
+
+  // ── Opciones avanzadas ───────────────────────────────────────────────
+  // Solo con `o` en la URL. Cada campo recuerda el valor con que se mostró:
+  // si el usuario no lo tocó se usa ese valor exacto, para que una
+  // proporción redondeada al mostrarla (2.43) no cuente como cambio.
+  const ENTEROS = ["range_looks", "azimuth_looks", "connections"];
+  const REALES = ["ratio", "min_date_coherence"];
+  const SOLO_CON = { connections: "sequential", ratio: "delaunay", min_date_coherence: "delaunay" };
+  const NOMBRE_RED = { sequential: "Secuencial", delaunay: "Delaunay" };
+
+  let opciones = null;
+  try { opciones = q.get("o") ? JSON.parse(q.get("o")) : null; } catch (e) { opciones = null; }
+  const conAvanzadas = Boolean(opciones && opciones.d && opciones.l);
+  const inicial = {};
+
+  const mostrar = v => Number.isInteger(v) ? String(v) : String(Math.round(v * 100) / 100);
+  const igual = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+  const red = () => (document.querySelector("input[name=network_method]:checked") || {}).value;
+
+  function cargar(valores) {
+    for (const nombre of ENTEROS.concat(REALES)) {
+      const input = document.getElementById(nombre);
+      const [min, max] = opciones.l[nombre];
+      input.min = min; input.max = max;
+      inicial[nombre] = { valor: valores[nombre], texto: mostrar(valores[nombre]) };
+      input.value = inicial[nombre].texto;
+      input.classList.remove("invalido");
+      const error = input.parentElement.querySelector(".error");
+      if (error) error.remove();
+    }
+    for (const radio of document.querySelectorAll("input[name=network_method]")) {
+      radio.checked = radio.value === valores.network_method;
+    }
+    actualizar();
+  }
+
+  function actualizar() {
+    const metodo = red();
+    for (const [nombre, sirve] of Object.entries(SOLO_CON)) {
+      const campo = document.getElementById(nombre === "min_date_coherence" ? "campo-coherencia" : "campo-" + nombre);
+      campo.hidden = metodo !== sirve;
+    }
+    document.getElementById("aviso-coherencia").hidden = metodo !== "sequential";
+    const tecnica = (form.querySelector("input:checked") || {}).value;
+    document.getElementById("aviso-psi").hidden = tecnica !== "psi";
+  }
+
+  function rotular() {
+    const d = opciones.d, l = opciones.l;
+    document.getElementById("ayuda-looks").textContent =
+      `Por defecto: ${d.range_looks} × ${d.azimuth_looks}. Rango ${l.range_looks[0]}–${l.range_looks[1]} × ${l.azimuth_looks[0]}–${l.azimuth_looks[1]}.`;
+    document.getElementById("ayuda-red").textContent = `Por defecto: ${NOMBRE_RED[d.network_method]}.`;
+    for (const nombre of ["connections", "ratio", "min_date_coherence"]) {
+      const ayuda = document.createElement("div");
+      ayuda.className = "ayuda";
+      ayuda.textContent = `Por defecto: ${mostrar(d[nombre])}. Entre ${l[nombre][0]} y ${l[nombre][1]}.`;
+      document.getElementById(nombre).after(ayuda);
+    }
+  }
+
+  // Lo que difiere del default, o null si algún campo visible no es válido.
+  function leerAvanzadas() {
+    const metodo = red();
+    const valores = { network_method: metodo };
+    let valido = true;
+    for (const nombre of ENTEROS.concat(REALES)) {
+      if (SOLO_CON[nombre] && SOLO_CON[nombre] !== metodo) continue;
+      const input = document.getElementById(nombre);
+      const previo = input.parentElement.querySelector(".error");
+      if (previo) previo.remove();
+      const valor = input.value === inicial[nombre].texto ? inicial[nombre].valor : Number(input.value);
+      const [min, max] = opciones.l[nombre];
+      const ok = input.value.trim() !== "" && Number.isFinite(valor)
+        && (!ENTEROS.includes(nombre) || Number.isInteger(valor)) && valor >= min && valor <= max;
+      input.classList.toggle("invalido", !ok);
+      if (!ok) {
+        valido = false;
+        const error = document.createElement("div");
+        error.className = "error";
+        error.textContent = ENTEROS.includes(nombre)
+          ? `Un número entero entre ${min} y ${max}.` : `Un número entre ${min} y ${max}.`;
+        input.after(error);
+      }
+      valores[nombre] = valor;
+    }
+    if (!valido) return null;
+    const cambios = {};
+    for (const [nombre, valor] of Object.entries(valores)) {
+      const cambio = typeof valor === "number" ? !igual(valor, opciones.d[nombre]) : valor !== opciones.d[nombre];
+      if (cambio) cambios[nombre] = valor;
+    }
+    return cambios;
+  }
+
+  if (conAvanzadas) {
+    const panel = document.getElementById("avanzadas");
+    panel.hidden = false;
+    rotular();
+    cargar(Object.assign({}, opciones.d, opciones.a || {}));
+    // Si ya había opciones elegidas, se abre desplegada para que se vean.
+    panel.open = Object.keys(opciones.a || {}).length > 0;
+    for (const radio of document.querySelectorAll("input[name=network_method]")) {
+      radio.addEventListener("change", actualizar);
+    }
+    form.addEventListener("change", actualizar);
+    document.getElementById("restablecer").addEventListener("click", () => cargar(opciones.d));
+  }
+
+  document.getElementById("guardar").addEventListener("click", () => {
+    const elegido = form.querySelector("input:checked");
+    if (!elegido) return;
+    const respuesta = { workflow: elegido.value };
+    if (conAvanzadas) {
+      const avanzadas = leerAvanzadas();
+      if (avanzadas === null) {
+        document.getElementById("avanzadas").open = true;
+        document.querySelector("input.invalido").focus();
+        return;
+      }
+      respuesta.avanzadas = avanzadas;
+    }
+    const datos = JSON.stringify(respuesta);
+    if (enTelegram) {
+      tg.sendData(datos); // cierra la app
+    } else {
+      // Fuera de Telegram (prueba en un navegador): mostrar lo que se mandaría.
+      const salida = document.getElementById("salida");
+      salida.hidden = false;
+      salida.textContent = "Fuera de Telegram. Se enviaría: " + datos;
+    }
+  });
+</script>
+</body>
+</html>
