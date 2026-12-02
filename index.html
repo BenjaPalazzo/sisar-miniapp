@@ -167,13 +167,18 @@
       para: "Para ver qué cambió entre fechas puntuales, como antes y después de un sismo.",
       entrega: "Interferogramas y mapas de coherencia.",
     },
+    ifgram: {
+      nombre: "🎯 Un interferograma",
+      para: "Para ver qué cambió entre dos fechas: la primera pasada desde el inicio y la última hasta el fin.",
+      entrega: "Un interferograma y su coherencia, en PDF y para descargar como KMZ.",
+    },
     psi: {
       nombre: "🏗 Obras e infraestructura",
       para: "Para seguir puntos muy estables, como edificios, puentes o diques.",
       entrega: "Mapa de velocidades y serie temporal sobre esos puntos.",
     },
   };
-  const ORDEN = ["sbas", "dinsar", "psi"];
+  const ORDEN = ["sbas", "dinsar", "ifgram", "psi"];
 
   // Desde un botón del teclado Telegram no manda initData, así que «estamos
   // en Telegram» se reconoce por la plataforma: fuera de él es "unknown".
