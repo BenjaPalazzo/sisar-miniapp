@@ -40,8 +40,15 @@
     }
   }
   * { box-sizing: border-box; }
+  /* En pantalla completa (celular) Telegram dibuja sus botones encima de la
+     página: sus insets dejan lugar para ellos y para el notch. Fuera de
+     pantalla completa valen 0. */
   body {
-    margin: 0; padding: 16px; background: var(--bg); color: var(--text);
+    margin: 0; background: var(--bg); color: var(--text);
+    padding: calc(16px + var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px))
+             calc(16px + var(--tg-safe-area-inset-right, 0px))
+             calc(16px + var(--tg-safe-area-inset-bottom, 0px))
+             calc(16px + var(--tg-safe-area-inset-left, 0px));
     font: 16px/1.4 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
   }
   h1 { font-size: 20px; margin: 4px 0 4px; }
@@ -191,6 +198,32 @@
     document.documentElement.dataset.tg = "1";
     tg.ready();
     tg.expand();
+    // En el celular la app se abre como una hoja a media altura: al tocar un
+    // campo, el teclado la achica y arrastrar para desplazarse la cierra o la
+    // baja. Ahí se pide pantalla completa (Bot API 8.0), como la ventana
+    // aparte de la PC, y se desactiva el gesto de cerrar deslizando (7.7).
+    // En la PC no: ya abre en su propia ventana.
+    const movil = tg.platform === "android" || tg.platform === "ios";
+    if (movil && tg.isVersionAtLeast && tg.isVersionAtLeast("8.0") && !tg.isFullscreen) {
+      try { tg.requestFullscreen(); } catch (e) { /* queda expandida */ }
+    }
+    if (tg.isVersionAtLeast && tg.isVersionAtLeast("7.7")) {
+      try { tg.disableVerticalSwipes(); } catch (e) { /* no es grave */ }
+    }
+  }
+
+  // Al aparecer el teclado, el campo enfocado puede quedar tapado: se lo trae
+  // al centro cuando el viewport termina de cambiar (Android lo achica) y
+  // también con un retardo (iOS desplaza la vista sin avisar).
+  function centrarEnfocado() {
+    const el = document.activeElement;
+    if (el && el.matches("input[type=number]")) el.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+  document.addEventListener("focusin", e => {
+    if (e.target.matches("input[type=number]")) setTimeout(centrarEnfocado, 350);
+  });
+  if (enTelegram && tg.onEvent) {
+    tg.onEvent("viewportChanged", ev => { if (!ev || ev.isStateStable) centrarEnfocado(); });
   }
 
   const q = new URLSearchParams(location.search);
