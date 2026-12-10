@@ -210,6 +210,11 @@
     if (tg.isVersionAtLeast && tg.isVersionAtLeast("7.7")) {
       try { tg.disableVerticalSwipes(); } catch (e) { /* no es grave */ }
     }
+    // Si el teclado del chat quedó abierto al tocar el botón, tapa la app:
+    // se lo cierra al abrir (Bot API 9.1).
+    if (movil && tg.isVersionAtLeast && tg.isVersionAtLeast("9.1") && tg.hideKeyboard) {
+      try { tg.hideKeyboard(); } catch (e) { /* no es grave */ }
+    }
   }
 
   // Al aparecer el teclado, el campo enfocado puede quedar tapado: se lo trae
